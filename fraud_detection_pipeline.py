@@ -39,8 +39,7 @@ SCALE_COLS = ["Time", "Amount"]
 HYBRID_FRAUD_RATIO = 0.025
 
 DATASET_URL = (
-    "https://raw.githubusercontent.com/IBM/xgboost-smote-detect-fraud/"
-    "master/data/creditcard.csv"
+    "https://zenodo.org/records/7395559/files/creditcard.csv?download=1"
 )
 DATASET_PATH = Path("creditcard.csv")
 

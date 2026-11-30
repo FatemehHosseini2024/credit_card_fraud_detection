@@ -1,0 +1,15 @@
+# Large dataset (109 MB) — exceeds GitHub's 100 MB file limit
+# Download automatically via the pipeline or from Kaggle/Zenodo
+creditcard.csv
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.python_env/
+.env
+
+# OS
+.DS_Store
+Thumbs.db
