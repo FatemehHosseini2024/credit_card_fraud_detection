@@ -55,6 +55,29 @@ Outputs: `pipeline_results.csv` (saved after each strategy) and `results.png`.
 | Hybrid | KNN | 0.505 | 0.862 | 0.637 |
 | Hybrid | MLP | 0.639 | 0.821 | 0.719 |
 
+## Hybrid ratio sweep
+
+The paper sweeps the hybrid training fraud ratio from 1% to 50% and picks
+the best ratio per model (its Fig. 4). `hybrid_sweep.py` reproduces that
+sweep (majority undersampled to 100k, SMOTE to each ratio, same split and
+seed). Full results in `hybrid_sweep_results.csv`, chart in
+`hybrid_sweep.png`.
+
+| Model | Best ratio | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Logistic Regression | 1% | 0.748 | 0.797 | 0.772 |
+| Random Forest | 2.5% | 0.860 | 0.846 | 0.853 |
+| XGBoost | 2.5% | 0.833 | 0.813 | 0.823 |
+| KNN | 1% | 0.669 | 0.854 | 0.750 |
+| MLP | 1% | 0.656 | 0.821 | 0.729 |
+
+The optimum sits at the low end (1–2.5%) for every model, matching the
+paper's conclusion: beyond that, recall barely moves while precision
+collapses (e.g. Logistic Regression precision falls from 0.748 at 1% to
+0.059 at 50%). Notably, Logistic Regression at its best ratio (1%) lands
+almost exactly on the paper's tuned hybrid result
+(0.748/0.797/0.772 here vs 0.744/0.781/0.762 in the paper).
+
 ## Comparison with the paper
 
 - **Baseline matches the paper closely** — e.g. Random Forest
@@ -66,17 +89,21 @@ Outputs: `pipeline_results.csv` (saved after each strategy) and `results.png`.
 - **Hybrid raises recall for every model** over baseline
   (e.g. LR 0.618 → 0.829, KNN 0.764 → 0.862), confirming the paper's main
   claim, at the cost of some precision.
-- Remaining differences: the paper tuned the hybrid ratio per model
-  (a 1%–50% sweep) while this reproduction uses a fixed 2.5% for all
-  models, and its MLP is a Keras network while here the equivalent
-  scikit-learn MLP is used. KNN's hybrid precision is the largest
-  single deviation (0.505 vs the paper's 0.877).
+- Remaining differences: the main pipeline table above uses a fixed
+  2.5% hybrid ratio for all models; the sweep (next section) shows the
+  per-model optima are 1% (LR, KNN, MLP) and 2.5% (RF, XGBoost). The
+  paper's MLP is a Keras network while here the equivalent scikit-learn
+  MLP is used. KNN's hybrid precision remains the largest single
+  deviation (0.669 at its best ratio vs the paper's 0.877).
 
 ## Files
 
 - `fraud_detection_pipeline.py` — the full pipeline (single file)
 - `pipeline_results.csv` — results table
 - `results.png` — F1 comparison chart
+- `hybrid_sweep.py` — hybrid ratio sweep (1%–50%), resumable
+- `hybrid_sweep_results.csv` — sweep results table
+- `hybrid_sweep.png` — Precision/Recall and F1 vs ratio charts
 - `PLAN.md` — implementation plan and design decisions
 - `2509.15044v1.pdf` — source article
 - `IMG_4285.png.jpeg` — pipeline diagram
