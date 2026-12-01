@@ -41,5 +41,5 @@ After running, verify:
 ## Status
 ✅ Plan created  
 ✅ Pipeline implemented  
-⬜ Run pipeline and verify results  
-⬜ Commit and push to GitHub
+✅ Run pipeline and verify results (full 284,807-row run, 2026-12-01)  
+🔄 Commit and push to GitHub — in progress

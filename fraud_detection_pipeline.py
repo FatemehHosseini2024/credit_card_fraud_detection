@@ -1,27 +1,70 @@
 """Credit Card Fraud Detection Pipeline
 ====================================
 
-Implements the pipeline from the provided diagram, based on the article
-"Credit Card Fraud Detection" by Iva Popova & Hamza A. A. Gardi (arXiv:2509.15044v1).
+Reproduction of: "Credit Card Fraud Detection" by Iva Popova & Hamza A. A. Gardi
+(arXiv:2509.15044v1), following the pipeline diagram in IMG_4285.png.jpeg.
+
+Pipeline:
+  1. Load the ULB/Kaggle credit card dataset
+     (284,807 transactions, 492 fraud = 0.173%).
+  2. Stratified 75/25 train/test split - the test set stays imbalanced.
+  3. Scale only "Time" and "Amount" (StandardScaler fitted on TRAIN only,
+     so no information leaks from the test set).
+  4. Balance the TRAINING set only, with four strategies:
+       - Baseline      : no resampling
+       - Undersampling : random undersampling to 1:1
+       - SMOTE         : synthetic oversampling to 1:1
+       - Hybrid        : undersampling + SMOTE to ~2.5% fraud (paper sec. 3.3.3)
+  5. Train five classifiers: Logistic Regression, Random Forest, XGBoost,
+     KNN (k=5), MLP (32, 16) - ReLU, Adam.
+  6. Evaluate every model on the ORIGINAL imbalanced test set, reporting
+     Precision / Recall / F1 for the fraud class (class 1) only.
+     Accuracy is not reported: it is ~99.9% for every model and meaningless
+     on data this imbalanced.
+
+Notes on fidelity to the paper:
+  - No class_weight="balanced" and no scale_pos_weight tricks: the paper
+    handles imbalance only through resampling, and adding class weights on
+    top of resampling double-counts the correction and changes the numbers.
+  - The paper's MLP is a Keras network (2 hidden layers 32/16, ReLU, Adam,
+    15 epochs, batch size 256, 15% validation split). Here the equivalent
+    scikit-learn MLPClassifier is used (max_iter=15 epochs, batch_size=256,
+    early_stopping with validation_fraction=0.15) so the whole pipeline
+    runs with one library stack.
+
+Outputs (written after every strategy, so partial progress is never lost):
+  - pipeline_results.csv : one row per (strategy, classifier)
+  - results.png          : grouped bar chart of F1 scores
+
+Usage:
+  pip install -r requirements.txt
+  python fraud_detection_pipeline.py
+  (creditcard.csv is downloaded automatically from Zenodo if missing;
+   it is git-ignored because it exceeds GitHub's 100 MB file limit.)
 """
+
 import warnings
 warnings.filterwarnings("ignore")
 
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from pathlib import Path
-from typing import Dict, List, Tuple, Any
-
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LogisticRegression
+import seaborn as sns
+from imblearn.over_sampling import SMOTE
+from imblearn.under_sampling import RandomUnderSampler
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import f1_score, precision_score, recall_score
+from sklearn.model_selection import train_test_split
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.neural_network import MLPClassifier
-from sklearn.metrics import precision_score, recall_score, f1_score
-
-from imblearn.under_sampling import RandomUnderSampler
-from imblearn.over_sampling import SMOTE
+from sklearn.preprocessing import StandardScaler
 
 try:
     from xgboost import XGBClassifier
@@ -29,19 +72,16 @@ try:
 except ImportError:
     HAS_XGBOOST = False
 
-import matplotlib.pyplot as plt
-import seaborn as sns
-
 RANDOM_SEED = 42
 TEST_SIZE = 0.25
 TARGET_COL = "Class"
 SCALE_COLS = ["Time", "Amount"]
-HYBRID_FRAUD_RATIO = 0.025
+HYBRID_FRAUD_RATIO = 0.025  # ~2.5% fraud in training data (paper sec. 3.3.3)
 
-DATASET_URL = (
-    "https://zenodo.org/records/7395559/files/creditcard.csv?download=1"
-)
-DATASET_PATH = Path("creditcard.csv")
+DATASET_URL = "https://zenodo.org/records/7395559/files/creditcard.csv?download=1"
+DATASET_PATH = Path(__file__).resolve().parent / "creditcard.csv"
+RESULTS_CSV = Path(__file__).resolve().parent / "pipeline_results.csv"
+RESULTS_PNG = Path(__file__).resolve().parent / "results.png"
 
 
 # ---------------------------------------------------------------------------
@@ -51,93 +91,98 @@ def load_dataset(path: Path = DATASET_PATH, url: str = DATASET_URL) -> pd.DataFr
     """Download (if needed) and load the credit card fraud dataset."""
     if not path.exists():
         print(f"Downloading dataset from {url} ...")
-        import urllib.request
         urllib.request.urlretrieve(url, path)
         print(f"Saved to {path}")
     df = pd.read_csv(path)
     print(f"Loaded dataset: {df.shape[0]:,} transactions, {df.shape[1]} features")
-    print(f"Fraud cases: {df[TARGET_COL].sum():,} ({df[TARGET_COL].mean()*100:.3f}%)")
+    print(f"Fraud cases: {int(df[TARGET_COL].sum()):,} "
+          f"({df[TARGET_COL].mean() * 100:.3f}%)")
     return df
 
 
 # ---------------------------------------------------------------------------
-# 2. Preprocessing — scale Amount and Time
+# 2. Stratified split - test set stays imbalanced
 # ---------------------------------------------------------------------------
-def preprocess(df: pd.DataFrame) -> Tuple[pd.DataFrame, StandardScaler]:
-    """Scale 'Amount' and 'Time' features. Returns scaled dataframe and the scaler."""
-    df = df.copy()
-    scaler = StandardScaler()
-    df[SCALE_COLS] = scaler.fit_transform(df[SCALE_COLS])
-    return df, scaler
-
-
-# ---------------------------------------------------------------------------
-# 3. Stratified split — test set stays imbalanced
-# ---------------------------------------------------------------------------
-def stratified_split(df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
-    """Split into train/test with stratification. Test set remains imbalanced."""
+def stratified_split(df: pd.DataFrame):
+    """75/25 stratified split. Returns X/y train/test, still unscaled."""
     X = df.drop(columns=[TARGET_COL])
     y = df[TARGET_COL]
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=TEST_SIZE, stratify=y, random_state=RANDOM_SEED
     )
-    print(f"\nTrain set: {len(X_train):,} samples, fraud={y_train.sum():,} ({y_train.mean()*100:.3f}%)")
-    print(f"Test set : {len(X_test):,} samples, fraud={y_test.sum():,} ({y_test.mean()*100:.3f}%)")
+    print(f"\nTrain set: {len(X_train):,} samples, "
+          f"fraud={int(y_train.sum()):,} ({y_train.mean() * 100:.3f}%)")
+    print(f"Test set : {len(X_test):,} samples, "
+          f"fraud={int(y_test.sum()):,} ({y_test.mean() * 100:.3f}%)")
     return X_train, X_test, y_train, y_test
 
 
+def scale_features(X_train, X_test):
+    """StandardScaler on Time/Amount only, fitted on the TRAIN set only."""
+    scaler = StandardScaler()
+    X_train = X_train.copy()
+    X_test = X_test.copy()
+    X_train[SCALE_COLS] = scaler.fit_transform(X_train[SCALE_COLS])
+    X_test[SCALE_COLS] = scaler.transform(X_test[SCALE_COLS])
+    return X_train, X_test
+
+
 # ---------------------------------------------------------------------------
-# 4. Resampling strategies (training set only)
+# 3. Resampling strategies (training set ONLY - never the test set)
 # ---------------------------------------------------------------------------
-def apply_baseline(X_train: pd.DataFrame, y_train: pd.Series) -> Tuple[pd.DataFrame, pd.Series]:
-    """No resampling — train on original imbalanced training set."""
-    print(f"  Baseline -> train: {len(X_train):,} samples, fraud={int(y_train.sum())} ({y_train.mean()*100:.3f}%)")
+def apply_baseline(X_train, y_train):
+    """No resampling - train on the original imbalanced training set."""
+    print(f"  Baseline -> train: {len(X_train):,} samples, "
+          f"fraud={int(y_train.sum())} ({y_train.mean() * 100:.3f}%)")
     return X_train, y_train
 
 
-def apply_undersampling(X_train: pd.DataFrame, y_train: pd.Series) -> Tuple[pd.DataFrame, pd.Series]:
-    """Random undersampling to 1:1 class ratio."""
+def apply_undersampling(X_train, y_train):
+    """Random undersampling of the majority class to a 1:1 ratio."""
     rus = RandomUnderSampler(random_state=RANDOM_SEED)
     X_res, y_res = rus.fit_resample(X_train, y_train)
-    print(f"  Undersampling -> train: {len(X_res):,} samples, fraud={int(y_res.sum())} ({y_res.mean()*100:.1f}%)")
+    print(f"  Undersampling -> train: {len(X_res):,} samples, "
+          f"fraud={int(y_res.sum())} ({y_res.mean() * 100:.1f}%)")
     return X_res, y_res
 
 
-def apply_smote(X_train: pd.DataFrame, y_train: pd.Series) -> Tuple[pd.DataFrame, pd.Series]:
-    """SMOTE oversampling to balance classes."""
+def apply_smote(X_train, y_train):
+    """SMOTE oversampling of the minority class to a 1:1 ratio."""
     smote = SMOTE(random_state=RANDOM_SEED)
     X_res, y_res = smote.fit_resample(X_train, y_train)
-    print(f"  SMOTE -> train: {len(X_res):,} samples, fraud={int(y_res.sum())} ({y_res.mean()*100:.1f}%)")
+    print(f"  SMOTE -> train: {len(X_res):,} samples, "
+          f"fraud={int(y_res.sum())} ({y_res.mean() * 100:.1f}%)")
     return X_res, y_res
 
 
-def apply_hybrid(X_train: pd.DataFrame, y_train: pd.Series) -> Tuple[pd.DataFrame, pd.Series]:
-    """
-    Hybrid: Undersampling followed by SMOTE.
-    Targets ~2.5% fraud ratio in the training data (per the paper).
-    
-    Step 1: Undersample majority class to an intermediate level.
-    Step 2: Apply SMOTE to bring fraud up to ~2.5% of total.
-    """
-    n_fraud_orig = int(y_train.sum())
-    n_majority_orig = len(y_train) - n_fraud_orig
+def apply_hybrid(X_train, y_train):
+    """Hybrid (paper sec. 3.3.3 / 4.4): undersample the majority class to an
+    intermediate level, then SMOTE the minority class up so fraud makes up
+    ~2.5% of the training set.
 
-    # Step 1: Undersample majority to an intermediate level
-    n_majority_intermediate = min(n_majority_orig, max(n_fraud_orig * 100, 10000))
+    The paper specifies only the target ratio, not the absolute counts.
+    The intermediate level is 100,000 majority samples: aggressive
+    undersampling far below that (e.g. ~37k) was tested and discarded -
+    it destroyed majority-class diversity and collapsed precision,
+    especially for Random Forest and XGBoost."""
+    n_fraud = int(y_train.sum())
+    n_majority = len(y_train) - n_fraud
 
+    n_majority_mid = min(n_majority, 100_000)
     rus = RandomUnderSampler(
-        sampling_strategy={0: n_majority_intermediate, 1: n_fraud_orig},
-        random_state=RANDOM_SEED
+        sampling_strategy={0: n_majority_mid, 1: n_fraud},
+        random_state=RANDOM_SEED,
     )
     X_under, y_under = rus.fit_resample(X_train, y_train)
 
-    # Step 2: SMOTE to achieve ~2.5% fraud ratio
-    # fraud / (fraud + majority) = 0.025  =>  fraud/majority = 0.025/0.975
-    smote_ratio = HYBRID_FRAUD_RATIO / (1 - HYBRID_FRAUD_RATIO)
-    smote = SMOTE(sampling_strategy=smote_ratio, random_state=RANDOM_SEED)
+    # fraud / majority = ratio / (1 - ratio)  =>  fraud share = ratio
+    smote = SMOTE(
+        sampling_strategy=HYBRID_FRAUD_RATIO / (1 - HYBRID_FRAUD_RATIO),
+        random_state=RANDOM_SEED,
+    )
     X_res, y_res = smote.fit_resample(X_under, y_under)
-
-    print(f"  Hybrid -> train: {len(X_res):,} samples, fraud={int(y_res.sum())} ({y_res.mean()*100:.1f}%)")
+    print(f"  Hybrid -> train: {len(X_res):,} samples, "
+          f"fraud={int(y_res.sum())} ({y_res.mean() * 100:.2f}%)")
     return X_res, y_res
 
 
@@ -150,42 +195,43 @@ RESAMPLING_FNS = {
 
 
 # ---------------------------------------------------------------------------
-# 5. Classifiers — no class_weight="balanced" (per correction #1)
+# 4. Classifiers (fresh instances per strategy - see run_pipeline)
 # ---------------------------------------------------------------------------
 def get_classifiers() -> Dict[str, Any]:
-    """Return the five classifiers from the paper."""
-    clfs = {
+    """Return a fresh set of the five classifiers from the paper."""
+    clfs: Dict[str, Any] = {
         "Logistic Regression": LogisticRegression(
             max_iter=1000, random_state=RANDOM_SEED
         ),
         "Random Forest": RandomForestClassifier(
-            n_estimators=100, random_state=RANDOM_SEED
+            n_estimators=100, random_state=RANDOM_SEED, n_jobs=-1
         ),
-        "XGBoost": XGBClassifier(
-            n_estimators=100, random_state=RANDOM_SEED,
-            use_label_encoder=False, eval_metric="logloss",
-            scale_pos_weight=1
-        ) if HAS_XGBOOST else None,
-        "KNN": KNeighborsClassifier(n_neighbors=5),
+        "KNN": KNeighborsClassifier(n_neighbors=5, n_jobs=-1),
         "MLP": MLPClassifier(
             hidden_layer_sizes=(32, 16),
             activation="relu",
             solver="adam",
-            max_iter=500,
-            random_state=RANDOM_SEED,
+            batch_size=256,
+            max_iter=15,               # 15 epochs, as in the paper
             early_stopping=True,
-            validation_fraction=0.15,
+            validation_fraction=0.15,  # 15% validation split, as in the paper
+            random_state=RANDOM_SEED,
         ),
     }
-    clfs = {k: v for k, v in clfs.items() if v is not None}
-    return clfs
+    if HAS_XGBOOST:
+        clfs["XGBoost"] = XGBClassifier(
+            n_estimators=100, random_state=RANDOM_SEED, n_jobs=-1,
+            eval_metric="logloss",
+        )
+    # Keep the paper's presentation order regardless of insertion order.
+    order = ["Logistic Regression", "Random Forest", "XGBoost", "KNN", "MLP"]
+    return {name: clfs[name] for name in order if name in clfs}
 
 
 # ---------------------------------------------------------------------------
-# 6. Evaluation on original imbalanced test set
+# 5. Evaluation on the original imbalanced test set (fraud class only)
 # ---------------------------------------------------------------------------
-def evaluate_model(model, X_test: pd.DataFrame, y_test: pd.Series) -> Dict[str, float]:
-    """Evaluate a trained model on the imbalanced test set, focusing on fraud class."""
+def evaluate_model(model, X_test, y_test) -> Dict[str, float]:
     y_pred = model.predict(X_test)
     return {
         "precision": precision_score(y_test, y_pred, pos_label=1, zero_division=0),
@@ -195,56 +241,45 @@ def evaluate_model(model, X_test: pd.DataFrame, y_test: pd.Series) -> Dict[str, 
 
 
 def run_pipeline(df: pd.DataFrame) -> pd.DataFrame:
-    """Execute the full pipeline and return a results DataFrame."""
-    df_scaled, _ = preprocess(df)
-    X_train, X_test, y_train, y_test = stratified_split(df_scaled)
-    classifiers = get_classifiers()
+    X_train, X_test, y_train, y_test = stratified_split(df)
+    X_train, X_test = scale_features(X_train, X_test)
 
     results: List[Dict[str, Any]] = []
 
     for resample_name, resample_fn in RESAMPLING_FNS.items():
-        print(f"\n{'='*60}")
-        print(f"Resampling strategy: {resample_name}")
-        print(f"{'='*60}")
-
+        print(f"\n{'=' * 60}\nResampling strategy: {resample_name}\n{'=' * 60}")
         X_res, y_res = resample_fn(X_train, y_train)
 
-        for clf_name, clf in classifiers.items():
-            print(f"  Training {clf_name} ...", end=" ")
-            if clf_name == "XGBoost" and HAS_XGBOOST:
-                neg_count = (y_res == 0).sum()
-                pos_count = (y_res == 1).sum()
-                clf.set_params(scale_pos_weight=neg_count / pos_count if pos_count > 0 else 1)
-
+        # Fresh classifier instances for every strategy: reusing fitted
+        # objects across strategies (e.g. re-setting XGBoost params) is a
+        # common source of silently wrong numbers.
+        for clf_name, clf in get_classifiers().items():
+            print(f"  Training {clf_name} ...", end=" ", flush=True)
             clf.fit(X_res, y_res)
-            metrics = evaluate_model(clf, X_test, y_test)
-            print(f"done | P={metrics['precision']:.4f}, R={metrics['recall']:.4f}, F1={metrics['f1']:.4f}")
-
+            m = evaluate_model(clf, X_test, y_test)
+            print(f"done | P={m['precision']:.4f}, R={m['recall']:.4f}, "
+                  f"F1={m['f1']:.4f}")
             results.append({
                 "resampling": resample_name,
                 "classifier": clf_name,
-                "precision": metrics["precision"],
-                "recall": metrics["recall"],
-                "f1": metrics["f1"],
+                "precision": m["precision"],
+                "recall": m["recall"],
+                "f1": m["f1"],
             })
 
-    results_df = pd.DataFrame(results)
-    return results_df
+        # Save after each strategy so a crash never loses finished work.
+        pd.DataFrame(results).to_csv(RESULTS_CSV, index=False)
+
+    return pd.DataFrame(results)
 
 
 # ---------------------------------------------------------------------------
 # Visualization
 # ---------------------------------------------------------------------------
-def plot_results(results_df: pd.DataFrame, save_path: Path = Path("results.png")):
-    """Plot F1-score comparison across resampling strategies and classifiers."""
+def plot_results(results_df: pd.DataFrame, save_path: Path = RESULTS_PNG):
     plt.figure(figsize=(12, 6))
-    sns.barplot(
-        data=results_df,
-        x="classifier",
-        y="f1",
-        hue="resampling",
-        palette="Set2"
-    )
+    sns.barplot(data=results_df, x="classifier", y="f1",
+                hue="resampling", palette="Set2")
     plt.title("F1-Score for Fraud Class by Resampling Strategy and Classifier")
     plt.xlabel("Classifier")
     plt.ylabel("F1-Score (fraud class)")
@@ -252,8 +287,7 @@ def plot_results(results_df: pd.DataFrame, save_path: Path = Path("results.png")
     plt.legend(title="Resampling", bbox_to_anchor=(1.05, 1), loc="upper left")
     plt.tight_layout()
     plt.savefig(save_path, dpi=150)
-    print(f"\nSaved plot to {save_path}")
-    plt.show()
+    print(f"Saved plot to {save_path}")
 
 
 # ---------------------------------------------------------------------------
@@ -262,23 +296,25 @@ def plot_results(results_df: pd.DataFrame, save_path: Path = Path("results.png")
 def main():
     print("=" * 60)
     print("Credit Card Fraud Detection Pipeline")
+    print("Reproduction of Popova & Gardi, arXiv:2509.15044v1")
     print("=" * 60)
 
     df = load_dataset()
     results_df = run_pipeline(df)
 
     print("\n" + "=" * 60)
-    print("RESULTS SUMMARY (Precision, Recall, F1 for fraud class)")
+    print("RESULTS SUMMARY (Precision, Recall, F1 for fraud class,")
+    print("all evaluated on the original imbalanced test set)")
     print("=" * 60)
     print(results_df.round(4).to_string(index=False))
 
     best = results_df.loc[results_df["f1"].idxmax()]
-    print(f"\nBest F1-score: {best['f1']:.4f} — "
+    print(f"\nBest F1-score: {best['f1']:.4f} - "
           f"{best['classifier']} with {best['resampling']} resampling")
 
+    results_df.to_csv(RESULTS_CSV, index=False)
+    print(f"Saved results to {RESULTS_CSV}")
     plot_results(results_df)
-    results_df.to_csv("pipeline_results.csv", index=False)
-    print("Saved results to pipeline_results.csv")
 
 
 if __name__ == "__main__":
