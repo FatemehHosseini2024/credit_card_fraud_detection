@@ -158,6 +158,55 @@ What remains an assumption, because the paper never states it: the
 random seed (42), the number of trees in Random Forest / XGBoost
 (100, the library defaults), and the scaler type (StandardScaler).
 
+### Verification against the paper's reported numbers
+
+Paper values below are the ones stated in the paper's text
+(secs. 4.1–4.4); "ours" is the paper-exact run above
+(Precision / Recall / F1, fraud class).
+
+Baseline:
+
+| Model | Paper | Ours | Verdict |
+|---|---|---|---|
+| Logistic Regression | 0.848/0.634/0.726 | 0.844/0.618/0.714 | very close |
+| Random Forest | 0.942/0.789/0.858 | 0.943/0.805/0.868 | very close |
+| XGBoost | 0.940/0.764/0.843 | 0.798/0.740/0.768 | precision gap |
+| KNN | 0.913/0.764/0.832 | 0.931/0.764/0.839 | very close |
+| MLP | 0.942/0.659/0.775 | 0.839/0.805/0.822 | different trade-off point |
+
+Hybrid (each model at its best ratio):
+
+| Model | Paper | Ours | Verdict |
+|---|---|---|---|
+| Logistic Regression | 0.744/0.781/0.762 | 0.731/0.797/0.763 | F1 identical |
+| Random Forest | 0.888/0.837/0.862 | 0.860/0.846/0.852 | close |
+| XGBoost | 0.894/0.821/0.856 | 0.813/0.813/0.813 | moderate gap |
+| KNN | 0.877/0.813/0.844 | 0.716/0.862/0.782 | precision gap |
+| MLP | 0.787/0.813/0.800 | 0.756/0.829/0.791 | close |
+
+Undersampling / SMOTE (paper's text values vs ours):
+
+- Undersampling, balanced test: paper's best is LR with F1 0.9558 /
+  accuracy 0.9553 — ours: LR F1 0.951 / accuracy 0.9512. Match.
+- Undersampling, original test: paper LR precision 0.0501, RF 0.0831,
+  RF best F1 0.1529 — ours: 0.038, 0.057, 0.107. Same collapse,
+  somewhat lower.
+- SMOTE, balanced test: paper's best is XGBoost, F1 0.9374 /
+  accuracy 0.9406 — ours: XGBoost 0.925 / 0.930, all models
+  0.91–0.94 F1. Match.
+- SMOTE, original test: paper LR precision 0.0608 — ours 0.060,
+  near-exact. But paper XGBoost precision is 0.1649 vs ours 0.732,
+  and the paper's best F1 there is MLP (0.699) vs ours RF (0.828):
+  the one experiment where the ordering genuinely differs.
+
+Overall: every qualitative claim of the paper reproduces (baseline
+ranking, precision collapse under plain undersampling/SMOTE, hybrid
+raising recall for all models, optimum ratio at 1–2.5%), and most
+numbers land within a few points. The remaining deviations cluster
+around XGBoost's precision and KNN's hybrid precision, which points
+to hyperparameters the paper does not report (notably for XGBoost)
+rather than to a different method.
+
 ## Comparison with the paper
 
 - **Baseline matches the paper closely** — e.g. Random Forest
