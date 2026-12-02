@@ -25,10 +25,18 @@ in `IMG_4285.png.jpeg`.
 
 ```bash
 pip install -r requirements.txt
-python fraud_detection_pipeline.py
+python run_pipeline.py                    # main pipeline -> pipeline_results.csv, results.png
+python run_sweep.py                       # hybrid ratio sweep -> hybrid_sweep_results.csv/png
+KERAS_BACKEND=jax python run_paper_exact.py  # paper-exact run -> paper_exact_results.csv
 ```
 
-Outputs: `pipeline_results.csv` (saved after each strategy) and `results.png`.
+The code is modular: `config.py` (all shared constants), `data.py`
+(loading / split / scaling), `models.py` (the five classifiers +
+the Keras MLP), `resampling.py` (all resampling strategies),
+`evaluate.py` (metrics and plots). The three `run_*.py` scripts are
+thin entry points over those modules. All outputs were re-verified
+after the modular refactor: every number is identical to the
+pre-refactor single-file version.
 
 ## Results (this reproduction, seed 42)
 
@@ -58,7 +66,7 @@ Outputs: `pipeline_results.csv` (saved after each strategy) and `results.png`.
 ## Hybrid ratio sweep
 
 The paper sweeps the hybrid training fraud ratio from 1% to 50% and picks
-the best ratio per model (its Fig. 4). `hybrid_sweep.py` reproduces that
+the best ratio per model (its Fig. 4). `run_sweep.py` reproduces that
 sweep (majority undersampled to 100k, SMOTE to each ratio, same split and
 seed). Full results in `hybrid_sweep_results.csv`, chart in
 `hybrid_sweep.png`.
@@ -80,7 +88,7 @@ almost exactly on the paper's tuned hybrid result
 
 ## Paper-exact replication
 
-`paper_exact.py` re-runs the experiments following the paper as
+`run_paper_exact.py` re-runs the experiments following the paper as
 literally as possible, including the parts the main pipeline does
 differently on purpose. Full numbers in `paper_exact_results.csv`.
 
@@ -227,15 +235,24 @@ rather than to a different method.
 
 ## Files
 
-- `fraud_detection_pipeline.py` — the full pipeline (single file)
-- `pipeline_results.csv` — results table
-- `results.png` — F1 comparison chart
-- `hybrid_sweep.py` — hybrid ratio sweep (1%–50%), resumable
-- `hybrid_sweep_results.csv` — sweep results table
-- `hybrid_sweep.png` — Precision/Recall and F1 vs ratio charts
-- `paper_exact.py` — paper-exact replication (Keras MLP, balanced-test
-  evaluations, accuracy, paper's resampling order), resumable
-- `paper_exact_results.csv` — paper-exact results table
-- `PLAN.md` — implementation plan and design decisions
+Code (modules):
+- `config.py` — shared constants and paths
+- `data.py` — dataset loading, stratified split, scaling
+- `models.py` — the five classifiers + Keras MLP
+- `resampling.py` — Baseline / Undersampling / SMOTE / Hybrid strategies
+- `evaluate.py` — metrics and plots
+
+Entry points:
+- `run_pipeline.py` — main pipeline
+- `run_sweep.py` — hybrid ratio sweep (1%–50%), resumable
+- `run_paper_exact.py` — paper-exact replication (Keras MLP,
+  balanced-test evaluations, accuracy, paper's resampling order),
+  resumable
+
+Outputs:
+- `pipeline_results.csv`, `results.png`
+- `hybrid_sweep_results.csv`, `hybrid_sweep.png`
+- `paper_exact_results.csv`
+
+Reference:
 - `2509.15044v1.pdf` — source article
-- `IMG_4285.png.jpeg` — pipeline diagram
