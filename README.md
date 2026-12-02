@@ -1,8 +1,7 @@
 # Credit Card Fraud Detection
 
 Reproduction of **"Credit Card Fraud Detection"** by Iva Popova & Hamza A. A. Gardi
-(arXiv:2509.15044v1, PDF included in this repo), following the pipeline diagram
-in `IMG_4285.png.jpeg`.
+(arXiv:2509.15044v1, PDF included in this repo).
 
 ## Pipeline
 
