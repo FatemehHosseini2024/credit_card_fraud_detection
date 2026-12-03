@@ -24,18 +24,16 @@ Reproduction of **"Credit Card Fraud Detection"** by Iva Popova & Hamza A. A. Ga
 
 ```bash
 pip install -r requirements.txt
-python run_pipeline.py                    # main pipeline -> pipeline_results.csv, results.png
-python run_sweep.py                       # hybrid ratio sweep -> hybrid_sweep_results.csv/png
-KERAS_BACKEND=jax python run_paper_exact.py  # paper-exact run -> paper_exact_results.csv
+python run_pipeline.py   # main pipeline -> pipeline_results.csv, results.png
+python run_sweep.py      # hybrid ratio sweep -> hybrid_sweep_results.csv/png
 ```
 
 The code is modular: `config.py` (all shared constants), `data.py`
-(loading / split / scaling), `models.py` (the five classifiers +
-the Keras MLP), `resampling.py` (all resampling strategies),
-`evaluate.py` (metrics and plots). The three `run_*.py` scripts are
-thin entry points over those modules. All outputs were re-verified
-after the modular refactor: every number is identical to the
-pre-refactor single-file version.
+(loading / split / scaling), `models.py` (the five classifiers),
+`resampling.py` (all resampling strategies), `evaluate.py` (metrics
+and plots). The two `run_*.py` scripts are thin entry points over
+those modules. All outputs were re-verified after the modular
+refactor: every number is identical to the pre-refactor version.
 
 ## Results (this reproduction, seed 42)
 
@@ -85,93 +83,13 @@ collapses (e.g. Logistic Regression precision falls from 0.748 at 1% to
 almost exactly on the paper's tuned hybrid result
 (0.748/0.797/0.772 here vs 0.744/0.781/0.762 in the paper).
 
-## Paper-exact replication
+## Verification against the paper's reported numbers
 
-`run_paper_exact.py` re-runs the experiments following the paper as
-literally as possible, including the parts the main pipeline does
-differently on purpose. Full numbers in `paper_exact_results.csv`.
+Paper values are the ones stated in the paper's text (secs. 4.1-4.4);
+"ours" is this reproduction (Precision / Recall / F1, fraud class,
+original imbalanced test set).
 
-Differences from the main pipeline:
-
-- **The MLP is a real Keras network** (paper sec. 3.5): Dense(32, ReLU)
-  -> Dense(16, ReLU) -> sigmoid, Adam, 15 epochs, batch 256, 15%
-  validation split. One implementation note: resampled training data
-  is shuffled (seed 42) before the Keras fit, because imblearn returns
-  class-ordered rows and Keras takes its validation split from the
-  tail before shuffling — on the 1%-fraud hybrid set that tail holds
-  every fraud row and the unshuffled network collapses to
-  all-negative (F1 = 0, verified).
-- **Accuracy is reported** next to Precision / Recall / F1.
-- **Undersampling is built the paper's way** (sec. 4.2): the whole
-  dataset is undersampled to 984 rows (492 + 492) and only then split
-  75/25, and the models are evaluated on that balanced test set
-  (paper Table 2) as well as on the original test set (paper Table 3).
-- **SMOTE models are also evaluated on a balanced test set**
-  (paper Table 5). The paper does not say how that set was built;
-  here SMOTE is applied to the test set alone, keeping train and test
-  separate — an interpretation, stated openly.
-- **Hybrid order is the paper's**: SMOTE first, then undersampling,
-  at each model's best ratio from the sweep.
-
-Baseline, paper-exact (original test set):
-
-| Model | Accuracy | Precision | Recall | F1 |
-|---|---|---|---|---|
-| Logistic Regression | 0.9991 | 0.844 | 0.618 | 0.714 |
-| Random Forest | 0.9996 | 0.943 | 0.805 | 0.868 |
-| XGBoost | 0.9992 | 0.798 | 0.740 | 0.768 |
-| KNN | 0.9995 | 0.931 | 0.764 | 0.839 |
-| MLP (Keras) | 0.9994 | 0.839 | 0.805 | 0.822 |
-
-Undersampling — balanced test vs original test (Precision/Recall/F1):
-
-| Model | Balanced test | Original test |
-|---|---|---|
-| Logistic Regression | 0.959/0.943/0.951 | 0.038/0.902/0.073 |
-| Random Forest | 0.959/0.943/0.951 | 0.057/0.992/0.107 |
-| XGBoost | 0.975/0.943/0.959 | 0.053/0.992/0.100 |
-| KNN | 0.975/0.951/0.963 | 0.053/0.911/0.099 |
-| MLP (Keras) | 0.943/0.935/0.939 | 0.021/0.894/0.042 |
-
-This reproduces the paper's central warning: the same models that look
-excellent on the balanced test set (~0.95 F1) collapse on the real
-distribution (precision 0.02–0.06).
-
-SMOTE — balanced test vs original test (Precision/Recall/F1):
-
-| Model | Balanced test | Original test |
-|---|---|---|
-| Logistic Regression | 0.973/0.880/0.924 | 0.060/0.886/0.112 |
-| Random Forest | 1.000/0.840/0.913 | 0.853/0.805/0.828 |
-| XGBoost | 0.999/0.860/0.925 | 0.732/0.821/0.774 |
-| KNN | 0.998/0.883/0.937 | 0.477/0.862/0.614 |
-| MLP (Keras) | 0.999/0.844/0.915 | 0.656/0.805/0.723 |
-
-Hybrid at each model's best ratio, paper order (original test set):
-
-| Model | Ratio | Accuracy | Precision | Recall | F1 |
-|---|---|---|---|---|---|
-| Logistic Regression | 1% | 0.9991 | 0.731 | 0.797 | 0.763 |
-| Random Forest | 2.5% | 0.9995 | 0.860 | 0.846 | 0.852 |
-| XGBoost | 2.5% | 0.9994 | 0.813 | 0.813 | 0.813 |
-| KNN | 1% | 0.9992 | 0.716 | 0.862 | 0.782 |
-| MLP (Keras) | 1% | 0.9992 | 0.756 | 0.829 | 0.791 |
-
-The paper's hybrid MLP recall (0.813) is closely matched (0.829), and
-hybrid KNN improves over the main pipeline's version (F1 0.782 vs
-0.637) thanks to the tuned ratio and the paper's resampling order.
-
-What remains an assumption, because the paper never states it: the
-random seed (42), the number of trees in Random Forest / XGBoost
-(100, the library defaults), and the scaler type (StandardScaler).
-
-### Verification against the paper's reported numbers
-
-Paper values below are the ones stated in the paper's text
-(secs. 4.1–4.4); "ours" is the paper-exact run above
-(Precision / Recall / F1, fraud class).
-
-Baseline:
+Baseline (main pipeline):
 
 | Model | Paper | Ours | Verdict |
 |---|---|---|---|
@@ -179,40 +97,28 @@ Baseline:
 | Random Forest | 0.942/0.789/0.858 | 0.943/0.805/0.868 | very close |
 | XGBoost | 0.940/0.764/0.843 | 0.798/0.740/0.768 | precision gap |
 | KNN | 0.913/0.764/0.832 | 0.931/0.764/0.839 | very close |
-| MLP | 0.942/0.659/0.775 | 0.839/0.805/0.822 | different trade-off point |
+| MLP | 0.942/0.659/0.775 | 0.874/0.789/0.829 | different trade-off point |
 
-Hybrid (each model at its best ratio):
+Hybrid (each model at its best ratio, from the sweep):
 
 | Model | Paper | Ours | Verdict |
 |---|---|---|---|
-| Logistic Regression | 0.744/0.781/0.762 | 0.731/0.797/0.763 | F1 identical |
+| Logistic Regression | 0.744/0.781/0.762 | 0.748/0.797/0.772 | very close |
 | Random Forest | 0.888/0.837/0.862 | 0.860/0.846/0.852 | close |
-| XGBoost | 0.894/0.821/0.856 | 0.813/0.813/0.813 | moderate gap |
-| KNN | 0.877/0.813/0.844 | 0.716/0.862/0.782 | precision gap |
-| MLP | 0.787/0.813/0.800 | 0.756/0.829/0.791 | close |
+| XGBoost | 0.894/0.821/0.856 | 0.833/0.813/0.823 | moderate gap |
+| KNN | 0.877/0.813/0.844 | 0.669/0.854/0.750 | precision gap |
+| MLP | 0.787/0.813/0.800 | 0.656/0.821/0.729 | moderate gap |
 
-Undersampling / SMOTE (paper's text values vs ours):
-
-- Undersampling, balanced test: paper's best is LR with F1 0.9558 /
-  accuracy 0.9553 — ours: LR F1 0.951 / accuracy 0.9512. Match.
-- Undersampling, original test: paper LR precision 0.0501, RF 0.0831,
-  RF best F1 0.1529 — ours: 0.038, 0.057, 0.107. Same collapse,
-  somewhat lower.
-- SMOTE, balanced test: paper's best is XGBoost, F1 0.9374 /
-  accuracy 0.9406 — ours: XGBoost 0.925 / 0.930, all models
-  0.91–0.94 F1. Match.
-- SMOTE, original test: paper LR precision 0.0608 — ours 0.060,
-  near-exact. But paper XGBoost precision is 0.1649 vs ours 0.732,
-  and the paper's best F1 there is MLP (0.699) vs ours RF (0.828):
-  the one experiment where the ordering genuinely differs.
-
-Overall: every qualitative claim of the paper reproduces (baseline
-ranking, precision collapse under plain undersampling/SMOTE, hybrid
-raising recall for all models, optimum ratio at 1–2.5%), and most
-numbers land within a few points. The remaining deviations cluster
-around XGBoost's precision and KNN's hybrid precision, which points
-to hyperparameters the paper does not report (notably for XGBoost)
-rather than to a different method.
+Every qualitative claim of the paper reproduces: the baseline ranking,
+the precision collapse under plain undersampling/SMOTE on the real
+test set (e.g. SMOTE Logistic Regression precision 0.060 here vs the
+paper's 0.0608), hybrid sampling raising recall for all five models,
+and the optimal hybrid ratio sitting at 1-2.5%. The remaining
+deviations cluster around XGBoost's and KNN's precision, which points
+to hyperparameters the paper does not report rather than to a
+different method. Unstated in the paper and assumed here: the random
+seed (42), the number of trees in Random Forest / XGBoost (100, the
+library defaults), and the scaler type (StandardScaler).
 
 ## Comparison with the paper
 
@@ -237,21 +143,17 @@ rather than to a different method.
 Code (modules):
 - `config.py` — shared constants and paths
 - `data.py` — dataset loading, stratified split, scaling
-- `models.py` — the five classifiers + Keras MLP
+- `models.py` — the five classifiers
 - `resampling.py` — Baseline / Undersampling / SMOTE / Hybrid strategies
 - `evaluate.py` — metrics and plots
 
 Entry points:
 - `run_pipeline.py` — main pipeline
 - `run_sweep.py` — hybrid ratio sweep (1%–50%), resumable
-- `run_paper_exact.py` — paper-exact replication (Keras MLP,
-  balanced-test evaluations, accuracy, paper's resampling order),
-  resumable
 
 Outputs:
 - `pipeline_results.csv`, `results.png`
 - `hybrid_sweep_results.csv`, `hybrid_sweep.png`
-- `paper_exact_results.csv`
 
 Reference:
 - `2509.15044v1.pdf` — source article

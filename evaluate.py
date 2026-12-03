@@ -1,9 +1,9 @@
 """Evaluation metrics and plots.
 
-The headline metrics are Precision / Recall / F1 for the fraud class
-(class 1) on the ORIGINAL imbalanced test set - the only evaluation
-that reflects real-world performance on this data. full_metrics adds
-Accuracy, which the paper also reports.
+The metrics are Precision / Recall / F1 for the fraud class (class 1)
+on the ORIGINAL imbalanced test set - the only evaluation that
+reflects real-world performance on this data. Accuracy is not used:
+it is ~99.9% for every model and meaningless here.
 """
 
 from typing import Any, Dict
@@ -12,8 +12,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import seaborn as sns
-from sklearn.metrics import (accuracy_score, f1_score, precision_score,
-                             recall_score)
+from sklearn.metrics import f1_score, precision_score, recall_score
 
 
 def evaluate_model(model, X_test, y_test) -> Dict[str, float]:
@@ -23,16 +22,6 @@ def evaluate_model(model, X_test, y_test) -> Dict[str, float]:
         "precision": precision_score(y_test, y_pred, pos_label=1, zero_division=0),
         "recall": recall_score(y_test, y_pred, pos_label=1, zero_division=0),
         "f1": f1_score(y_test, y_pred, pos_label=1, zero_division=0),
-    }
-
-
-def full_metrics(y_true, y_pred) -> Dict[str, float]:
-    """Accuracy + Precision / Recall / F1 (the paper's four metrics)."""
-    return {
-        "accuracy": accuracy_score(y_true, y_pred),
-        "precision": precision_score(y_true, y_pred, zero_division=0),
-        "recall": recall_score(y_true, y_pred, zero_division=0),
-        "f1": f1_score(y_true, y_pred, zero_division=0),
     }
 
 

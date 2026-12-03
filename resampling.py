@@ -95,17 +95,3 @@ def hybrid_at_ratio(X_train, y_train, ratio: float):
     )
     return smote.fit_resample(X_under, y_under)
 
-
-def hybrid_paper_order(X_train, y_train, ratio: float):
-    """Hybrid at an arbitrary fraud ratio, the paper's order
-    (sec. 4.4): SMOTE first to the target fraud count, then random
-    undersampling of the majority to MAJORITY_LEVEL.
-    Used by the paper-exact experiments."""
-    n_fraud_final = int(round(ratio / (1 - ratio) * MAJORITY_LEVEL))
-    smote = SMOTE(sampling_strategy={1: n_fraud_final},
-                  random_state=RANDOM_SEED)
-    X_s, y_s = smote.fit_resample(X_train, y_train)
-    rus = RandomUnderSampler(
-        sampling_strategy={0: MAJORITY_LEVEL, 1: n_fraud_final},
-        random_state=RANDOM_SEED)
-    return rus.fit_resample(X_s, y_s)

@@ -1,7 +1,7 @@
 """Shared configuration for the fraud-detection reproduction.
 
-Every experiment (run_pipeline, run_sweep, run_paper_exact) imports its
-constants from here, so a setting can never drift between scripts.
+Both entry points (run_pipeline, run_sweep) import their constants
+from here, so a setting can never drift between scripts.
 """
 
 from pathlib import Path
@@ -28,4 +28,3 @@ PIPELINE_CSV = ROOT / "pipeline_results.csv"
 PIPELINE_PNG = ROOT / "results.png"
 SWEEP_CSV = ROOT / "hybrid_sweep_results.csv"
 SWEEP_PNG = ROOT / "hybrid_sweep.png"
-PAPER_EXACT_CSV = ROOT / "paper_exact_results.csv"

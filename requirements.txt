@@ -5,6 +5,3 @@ imbalanced-learn
 xgboost
 matplotlib
 seaborn
-# Only needed for paper_exact.py (the paper's Keras MLP):
-keras
-jax[cpu]  # Keras backend used here; tensorflow works too

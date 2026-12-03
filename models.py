@@ -1,13 +1,12 @@
-"""The paper's five classifiers.
+"""The paper's five classifiers (scikit-learn implementations).
 
-get_classifiers() returns the scikit-learn set used by the main
-pipeline and the sweep. KerasMLP is the genuine Keras network the
-paper itself used, used by the paper-exact experiments.
+The paper's MLP is a Keras network; here the equivalent
+MLPClassifier is used (same architecture: hidden layers 32/16,
+ReLU, Adam, 15 epochs, batch size 256, 15% validation split).
 """
 
 from typing import Any, Dict
 
-import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
@@ -51,47 +50,3 @@ def get_classifiers() -> Dict[str, Any]:
     # Keep the paper's presentation order regardless of insertion order.
     order = ["Logistic Regression", "Random Forest", "XGBoost", "KNN", "MLP"]
     return {name: clfs[name] for name in order if name in clfs}
-
-
-class KerasMLP:
-    """The paper's MLP (sec. 3.5) as an sklearn-style estimator:
-    Input -> Dense(32, ReLU) -> Dense(16, ReLU) -> Dense(1, sigmoid),
-    Adam, binary cross-entropy, 15 epochs, batch size 256, 15%
-    validation split. Works with any Keras 3 backend
-    (KERAS_BACKEND=jax / tensorflow / torch)."""
-
-    def fit(self, X, y):
-        import keras
-        keras.utils.set_random_seed(RANDOM_SEED)
-        # Shuffle before fit: imblearn returns class-ordered rows, and
-        # Keras validation_split takes the LAST 15% before any shuffling.
-        # On the 1%-fraud hybrid set that tail contains every fraud row,
-        # leaving zero fraud in the actual training portion and the
-        # network collapses to all-negative (verified: F1 = 0 unshuffled).
-        rng = np.random.RandomState(RANDOM_SEED)
-        idx = rng.permutation(len(X))
-        X32 = np.asarray(X, dtype="float32")[idx]
-        y32 = np.asarray(y, dtype="float32")[idx]
-        self.model_ = keras.Sequential([
-            keras.layers.Input((X32.shape[1],)),
-            keras.layers.Dense(32, activation="relu"),
-            keras.layers.Dense(16, activation="relu"),
-            keras.layers.Dense(1, activation="sigmoid"),
-        ])
-        self.model_.compile(optimizer="adam", loss="binary_crossentropy")
-        self.model_.fit(X32, y32, epochs=15, batch_size=256,
-                        validation_split=0.15, verbose=0)
-        return self
-
-    def predict(self, X):
-        proba = self.model_.predict(np.asarray(X, dtype="float32"),
-                                     batch_size=4096, verbose=0).ravel()
-        return (proba > 0.5).astype(int)
-
-
-def fresh_model(name: str, keras_mlp: bool = False):
-    """One fresh, unfitted model by name. With keras_mlp=True the MLP
-    is the Keras network instead of sklearn's MLPClassifier."""
-    if name == "MLP" and keras_mlp:
-        return KerasMLP()
-    return get_classifiers()[name]

@@ -52,17 +52,3 @@ def scale_features(X_train, X_test):
     X_test[SCALE_COLS] = scaler.transform(X_test[SCALE_COLS])
     return X_train.values, X_test.values
 
-
-def scale_with_train(X_train_raw, *others_raw):
-    """Scale Time/Amount with a scaler fitted on X_train_raw, applied to
-    the training frame and every other frame given. Returns ndarrays.
-    Used by the paper-exact experiments, which need extra scaled sets
-    (e.g. the original test set scaled by an experiment's own scaler)."""
-    scaler = StandardScaler()
-    scaler.fit(X_train_raw[SCALE_COLS])
-    out = []
-    for X in (X_train_raw, *others_raw):
-        X = X.copy()
-        X[SCALE_COLS] = scaler.transform(X[SCALE_COLS])
-        out.append(X.values)
-    return out
